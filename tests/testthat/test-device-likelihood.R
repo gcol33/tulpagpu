@@ -264,11 +264,20 @@ test_that("automatic family routing agrees on both sides of every measured cross
   }
 })
 
+test_that("the oversized allocation exceeds the memory of any device", {
+  for (memory_mb in c(16303, 294912, 2^24)) {
+    expect_gte(8 * doubles_beyond_memory(memory_mb), 4 * memory_mb * 2^20)
+    expect_gte(8 * doubles_beyond_memory(memory_mb), 2^40)
+  }
+})
+
 test_that("a batched evaluation reports a failed device allocation", {
   skip_on_cran()
   skip_if_no_cuda(c("nvrtc", "cublas"))
-  # 20000 chains of 1e6 scores need 160 GB on the device.
-  f <- fused_fixture("poisson", n = 1000000L, chains = 20000L)
+  # One evaluation takes at most 65535 chains, so the rows carry the rest.
+  chains <- 65535L
+  f <- fused_fixture("poisson", n = as.integer(ceiling(doubles_beyond_memory() / chains)),
+                     chains = chains)
   expect_error(fused_run(f, "cuda", batched = TRUE, return_weights = FALSE),
                "cuMemAlloc_v2 failed")
   g <- fused_fixture("poisson")
@@ -285,9 +294,9 @@ test_that("a likelihood route rebuilds its device state after a failed allocatio
     list(value = apply(intercept, 2L, function(a) sum(-0.5 * outer(y, a, "-")^2)),
          gradient = as.numeric(apply(intercept, 2L, function(a) colSums(outer(y, a, "-")))))
   }
-  # 2^20 chains of 2^16 rows and 8 predictors need 4.4 TB of scores on the device.
+  oversized <- as.integer(ceiling(doubles_beyond_memory() / (8 * length(y))))
   for (before in list(integer(), 2L)) {
-    runs <- cpp_gpu_likelihood_sequence(y, c(before, 1048576L, 3L), processes = 8L)
+    runs <- cpp_gpu_likelihood_sequence(y, c(before, oversized, 3L), processes = 8L)
     errors <- vapply(runs, function(run) run$error, "")
     failed <- length(before) + 1L
     expect_match(errors[failed], "cuMemAlloc_v2 failed")

@@ -16,6 +16,13 @@ fused_fixture <- function(family, n = 31L, phi = 2.3, zi = FALSE, chains = 1L) {
        offset = rnorm(n, 0, .1), weights = runif(n, .5, 2), groups = groups)
 }
 
+# A number of doubles no single device allocation can hold: four times the
+# device memory, and at least 1 TiB because a driver may back an allocation
+# with host memory.
+doubles_beyond_memory <- function(memory_mb = gpu_info()$memory_mb) {
+  max(4 * memory_mb * 2^20, 2^40) / 8
+}
+
 fused_run <- function(fixture, choice, ...) {
   do.call(tulpa:::cpp_device_family, c(fixture, list(choice = choice), list(...)))
 }

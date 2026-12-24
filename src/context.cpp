@@ -26,11 +26,22 @@ std::size_t source_generation=0;
 
 class Library {
     void* handle_ = nullptr;
+    std::vector<void*> siblings_;
 public:
     std::string name, reason;
+    Library() = default;
+    Library(const Library&) = delete;
+    Library& operator=(const Library&) = delete;
+    Library& operator=(Library&& other) noexcept {
+        std::swap(handle_, other.handle_);
+        siblings_.swap(other.siblings_);
+        name.swap(other.name); reason.swap(other.reason);
+        return *this;
+    }
     ~Library() {
         if (!handle_) return;
 #ifdef _WIN32
+        for (void* sibling : siblings_) FreeLibrary(static_cast<HMODULE>(sibling));
         FreeLibrary(static_cast<HMODULE>(handle_));
 #else
         dlclose(handle_);
@@ -41,7 +52,7 @@ public:
         for (const auto& candidate : names) {
 #ifdef _WIN32
             handle_ = LoadLibraryExA(candidate.c_str(), nullptr,
-                candidate.find('/') == std::string::npos ? 0 : LOAD_WITH_ALTERED_SEARCH_PATH);
+                candidate.find('\\') == std::string::npos ? 0 : LOAD_WITH_ALTERED_SEARCH_PATH);
 #else
             handle_ = dlopen(candidate.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
@@ -64,21 +75,95 @@ public:
         return result;
     }
     bool loaded() const { return handle_ != nullptr; }
+    // Loads the libraries matching `pattern` in this library's own directory.
+    // A library that opens a companion by bare name at run time finds it among
+    // the loaded modules; the loader would otherwise search PATH and miss a
+    // toolkit located through CUDA_PATH alone.
+    void load_siblings(const char* pattern) {
+#ifdef _WIN32
+        if (!handle_) return;
+        char path[4096];
+        const DWORD length = GetModuleFileNameA(static_cast<HMODULE>(handle_), path, sizeof(path));
+        if (!length || length >= sizeof(path)) return;
+        std::string directory(path, length);
+        directory.erase(directory.find_last_of('\\') + 1);
+        WIN32_FIND_DATAA found;
+        const HANDLE search = FindFirstFileA((directory + pattern).c_str(), &found);
+        if (search == INVALID_HANDLE_VALUE) return;
+        do {
+            void* sibling = LoadLibraryExA((directory + found.cFileName).c_str(), nullptr,
+                                           LOAD_WITH_ALTERED_SEARCH_PATH);
+            if (sibling) siblings_.push_back(sibling);
+        } while (FindNextFileA(search, &found));
+        FindClose(search);
+#else
+        (void)pattern;
+#endif
+    }
 };
 
 std::vector<std::string> library_names(const char* windows, const char* posix) {
 #ifdef _WIN32
     std::vector<std::string> result{windows};
     for (const char* variable : {"CUDA_PATH", "CUDSS_DIR"}) {
-        const char* root = std::getenv(variable);
-        if (!root || !*root) continue;
-        for (const char* suffix : {"/bin/x64/", "/bin/"})
-            result.push_back(std::string(root) + suffix + windows);
+        const char* value = std::getenv(variable);
+        if (!value || !*value) continue;
+        // The loader takes a library's own directory, where it looks for the
+        // library's dependencies, from the last backslash of the path.
+        std::string root(value);
+        std::replace(root.begin(), root.end(), '/', '\\');
+        for (const char* suffix : {"\\bin\\x64\\", "\\bin\\"})
+            result.push_back(root + suffix + windows);
     }
     return result;
 #else
     return {posix};
 #endif
+}
+
+// The library names of one CUDA toolkit major version. cuSOLVER's own major
+// version trails the toolkit's by one.
+struct Runtime {
+    struct Name { const char *windows, *posix; };
+    Name solver, blas, compiler;
+};
+constexpr Runtime runtimes[] = {
+    {{"cusolver64_12.dll", "libcusolver.so.12"}, {"cublas64_13.dll", "libcublas.so.13"},
+     {"nvrtc64_130_0.dll", "libnvrtc.so.13"}},
+    {{"cusolver64_11.dll", "libcusolver.so.11"}, {"cublas64_12.dll", "libcublas.so.12"},
+     {"nvrtc64_120_0.dll", "libnvrtc.so.12"}},
+};
+
+// Loads cuSOLVER, cuBLAS and NVRTC from one toolkit version into `libraries`:
+// the newest version whose three libraries all load, else the version with the
+// most of them, so the libraries in use were released together.
+void open_runtime(Library* libraries) {
+    int best = -1;
+    for (const Runtime& runtime : runtimes) {
+        Library candidate[3];
+        const Runtime::Name names[] = {runtime.solver, runtime.blas, runtime.compiler};
+        int loaded = 0;
+        for (int k = 0; k < 3; ++k)
+            loaded += candidate[k].open(library_names(names[k].windows, names[k].posix));
+        if (loaded <= best) continue;
+        best = loaded;
+        for (int k = 0; k < 3; ++k) libraries[k] = std::move(candidate[k]);
+        if (loaded == 3) return;
+    }
+    const Runtime::Name Runtime::* members[] = {&Runtime::solver, &Runtime::blas, &Runtime::compiler};
+    for (int k = 0; k < 3; ++k) {
+        if (libraries[k].loaded()) continue;
+        std::string tried;
+        for (const Runtime& runtime : runtimes) {
+#ifdef _WIN32
+            const char* name = (runtime.*members[k]).windows;
+#else
+            const char* name = (runtime.*members[k]).posix;
+#endif
+            tried += (tried.empty() ? "" : " or ") + std::string(name);
+        }
+        libraries[k].reason = "cannot load " + tried;
+    }
 }
 
 using Address = unsigned long long;
@@ -198,9 +283,8 @@ struct Context::Impl {
         info.compute_capability = std::to_string(major) + "." + std::to_string(minor);
         DRIVER(push(context));
 #undef DRIVER
-        libraries[1].open(library_names("cusolver64_12.dll", "libcusolver.so.12"));
-        libraries[2].open(library_names("cublas64_13.dll", "libcublas.so.13"));
-        libraries[3].open(library_names("nvrtc64_130_0.dll", "libnvrtc.so.13"));
+        open_runtime(libraries + 1);
+        libraries[3].load_siblings("nvrtc-builtins64_*.dll");
         auto sparse_names = library_names("cudss64_1.dll", "libcudss.so.1");
         auto sparse_legacy_names = library_names("cudss64_0.dll", "libcudss.so.0");
         sparse_names.insert(sparse_names.end(), sparse_legacy_names.begin(), sparse_legacy_names.end());

@@ -22,7 +22,7 @@ install.packages("tulpaGPU", repos = c("https://gcol33.r-universe.dev", getOptio
 ```
 
 Installing needs a C++ compiler only. At run time the package loads the NVIDIA
-driver and the CUDA runtime libraries (cuSOLVER, cuBLAS, NVRTC, and cuDSS for the
+driver and the CUDA 12 or 13 runtime libraries (cuSOLVER, cuBLAS, NVRTC, and cuDSS for the
 sparse routes) from the system; on Windows it also looks under `CUDA_PATH` and
 `CUDSS_DIR`.
 

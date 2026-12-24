@@ -46,3 +46,36 @@ test_that("NVRTC compiles shipped source and launches a driver kernel", {
   expect_device_equal(tulpa:::cpp_device_axpy(x, y, 0.13, "cuda")$value,
                       y + 0.13 * x, 1e-14, "axpy after failed compile")
 })
+
+test_that("a CUDA 12 toolkit serves the solver, BLAS and compiler routes", {
+  skip_on_cran()
+  skip_on_os(c("linux", "mac", "solaris"))
+  skip_if_no_cuda()
+  root <- cuda12_root()
+  skip_if(is.null(root), "no CUDA 12 toolkit is installed (CUDA_PATH_V12_<minor> is unset)")
+  run <- device_subprocess(c(
+    "n <- 33L",
+    "a <- outer(seq_len(n), seq_len(n), function(i, j) exp(-abs(i - j) / 4)) + diag(0.1, n)",
+    "rhs <- cbind(sin(seq_len(n)), cos(seq_len(n)))",
+    "y <- sin(seq_len(4099L) * 0.01)",
+    "list(info = unclass(gpu_info()),",
+    "     dense = lapply(c(cpu = 'cpu', cuda = 'cuda'), function(choice)",
+    "       tulpa:::cpp_device_dense(a, rhs, 'dense_gp', choice)),",
+    "     likelihood = tulpaGPU:::cpp_gpu_likelihood_sequence(y, 2L, 2L)[[1L]], y = y)"), root)
+  expect_true(run$info$available)
+  loaded <- basename(run$info$libraries[c("cusolver", "cublas", "nvrtc")])
+  expect_identical(unname(loaded), c("cusolver64_11.dll", "cublas64_12.dll", "nvrtc64_120_0.dll"))
+  expect_identical(unname(run$info$library_reasons[c("cusolver", "cublas", "nvrtc")]), rep("", 3L))
+  expect_true(run$dense$cuda$used_cuda)
+  for (quantity in c("lower", "solution", "logdet"))
+    expect_device_equal(run$dense$cuda[[quantity]], run$dense$cpu[[quantity]], 1e-9,
+                        paste("CUDA 12 dense", quantity))
+  expect_identical(run$likelihood$error, "")
+  intercept <- outer(seq_len(2L), seq_len(2L)) * 0.1
+  expect_device_equal(run$likelihood$value,
+    apply(intercept, 2L, function(a) sum(-0.5 * outer(run$y, a, "-")^2)), 1e-10,
+    "CUDA 12 likelihood value")
+  expect_device_equal(run$likelihood$gradient,
+    as.numeric(apply(intercept, 2L, function(a) colSums(outer(run$y, a, "-")))), 1e-10,
+    "CUDA 12 likelihood gradient")
+})

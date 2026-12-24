@@ -9,6 +9,42 @@ skip_if_no_cuda <- function(capability = "driver") {
   invisible(info)
 }
 
+# The root of an installed CUDA 12 toolkit: its Windows installer sets
+# CUDA_PATH_V12_<minor>. NULL when there is none.
+cuda12_root <- function() {
+  env <- Sys.getenv()
+  roots <- env[grepl("^CUDA_PATH_V12_[0-9]+$", names(env))]
+  roots <- roots[nzchar(roots) & dir.exists(roots)]
+  if (length(roots)) unname(roots[[length(roots)]]) else NULL
+}
+
+# Evaluate `code` (a character vector of R lines whose last value is returned)
+# in a new R process that loads tulpaGPU as this one did. The runtime libraries
+# are loaded once per process, so a different toolkit needs a process of its
+# own: `cuda_path` becomes its CUDA_PATH, and the PATH entries holding a CUDA
+# runtime library are dropped so that only that root is searched.
+device_subprocess <- function(code, cuda_path) {
+  source_path <- if (requireNamespace("pkgload", quietly = TRUE) &&
+                     pkgload::is_dev_package("tulpaGPU")) getNamespaceInfo("tulpaGPU", "path") else ""
+  script <- tempfile(fileext = ".R"); result <- tempfile(fileext = ".rds")
+  on.exit(unlink(c(script, result)), add = TRUE)
+  writeLines(c(
+    sprintf(".libPaths(%s)", paste(deparse(.libPaths()), collapse = "")),
+    if (nzchar(source_path)) sprintf("pkgload::load_all(%s, quiet = TRUE)", deparse(source_path))
+    else "library(tulpaGPU)",
+    "value <- local({", code, "})",
+    sprintf("saveRDS(value, %s)", deparse(result))), script)
+  runtime <- "^(cublas|cusolver|nvrtc)64_.*[.]dll$"
+  path <- strsplit(Sys.getenv("PATH"), .Platform$path.sep, fixed = TRUE)[[1L]]
+  path <- path[!vapply(path, function(dir) length(list.files(dir, pattern = runtime)) > 0L, TRUE)]
+  output <- withr::with_envvar(
+    c(PATH = paste(path, collapse = .Platform$path.sep), CUDA_PATH = cuda_path),
+    system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", shQuote(script)),
+            stdout = TRUE, stderr = TRUE))
+  if (!file.exists(result)) stop(paste(c("the device subprocess failed:", output), collapse = "\n"))
+  readRDS(result)
+}
+
 skip_if_not_slow <- function() {
   if (!identical(tolower(Sys.getenv("TULPA_SLOW_TESTS")), "true")) {
     testthat::skip("full-validation tier: set TULPA_SLOW_TESTS=true to run the large device fits")

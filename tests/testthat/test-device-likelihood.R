@@ -275,3 +275,28 @@ test_that("a batched evaluation reports a failed device allocation", {
   expect_device_equal(fused_run(g, "cuda")$value, fused_run(g, "cpu")$value, 2e-8,
                       "likelihood after a failed allocation")
 })
+
+test_that("a likelihood route rebuilds its device state after a failed allocation", {
+  skip_on_cran()
+  skip_if_no_cuda(c("nvrtc", "cublas"))
+  y <- sin(seq_len(65536L) * 0.01)
+  expected <- function(chains) {
+    intercept <- outer(seq_len(8L), seq_len(chains)) * 0.1
+    list(value = apply(intercept, 2L, function(a) sum(-0.5 * outer(y, a, "-")^2)),
+         gradient = as.numeric(apply(intercept, 2L, function(a) colSums(outer(y, a, "-")))))
+  }
+  # 2^20 chains of 2^16 rows and 8 predictors need 4.4 TB of scores on the device.
+  for (before in list(integer(), 2L)) {
+    runs <- cpp_gpu_likelihood_sequence(y, c(before, 1048576L, 3L), processes = 8L)
+    errors <- vapply(runs, function(run) run$error, "")
+    failed <- length(before) + 1L
+    expect_match(errors[failed], "cuMemAlloc_v2 failed")
+    expect_identical(errors[-failed], rep("", length(before) + 1L))
+    after <- runs[[failed + 1L]]
+    for (q in c("value", "gradient"))
+      expect_device_equal(after[[q]], expected(3L)[[q]], 1e-10,
+                          paste("likelihood route after a failed allocation", length(before), q))
+    expect_identical(length(after$score), 3L * 8L * length(y))
+    expect_identical(length(after$curvature), 3L * 64L * length(y))
+  }
+})

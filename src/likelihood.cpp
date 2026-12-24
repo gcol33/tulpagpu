@@ -40,6 +40,13 @@ class CudaLikelihood final : public LikelihoodRoute {
             }
         upload(Colptr,colptr); upload(Row,rows); upload(Transpose,transpose);
     }
+    // The device state is rebuilt from the plan as a whole: after a failed
+    // allocation or upload some buffers hold no device memory, and the sizes
+    // recorded for them would let a later evaluation launch on null addresses.
+    void discard() {
+        for (auto& buffer : buffers) buffer.reset();
+        capacity = 0; have_weights = false;
+    }
     void initialize(const tulpa::DeviceLikelihood& kernel, int chains, bool weights) {
         if (!buffers[X]) {
             upload(X,plan.x); upload(Offset,plan.offset); upload(Response,kernel.response);
@@ -69,7 +76,7 @@ class CudaLikelihood final : public LikelihoodRoute {
 public:
     explicit CudaLikelihood(const ObservationPlan& p) : plan(p), buffers(Count) {}
     ~CudaLikelihood() override {
-        if (buffers[X]) {
+        if (buffers[X] || !streams.empty()) {
             Status cleanup;
             Lease lease(context,cleanup);
             cleanup.absorb(context.synchronize());
@@ -87,6 +94,7 @@ public:
             const bool changed=next.rowptr!=plan.rowptr || next.column!=plan.column || next.weight!=plan.weight;
             plan=next;
             if (changed) upload_projection();
+            if (!status) discard();
             s.absorb(status);
         } else plan=next;
         return s;
@@ -99,7 +107,9 @@ public:
         {
             Lease lease(context,s);
             status = {};
-            initialize(kernel,chains,weights); s.absorb(status);
+            initialize(kernel,chains,weights);
+            if (!status) discard();
+            s.absorb(status);
             if (s) s = buffers[Parameters]->upload(parameters.data(),parameters.size()*sizeof(double));
             if (s) s = buffers[Constants]->upload(kernel.constants.data(),kernel.constants.size()*sizeof(double));
             const std::string source = kernel.source+kernel_source("likelihood");

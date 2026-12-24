@@ -85,3 +85,21 @@ test_that('cuDSS refactors and selects the inverse on both sides of the measured
   }
   if (length(gate) && is.finite(gate)) expect_setequal(sides, c(FALSE, TRUE))
 })
+
+test_that('a sparse factor exposes no log determinant without a positive definite factorization', {
+  skip_on_cran()
+  skip_if_no_cuda('cudss')
+  f <- device_sparse_fixture(63L)
+  indefinite <- f$values[, 1L]
+  indefinite[f$p[seq_len(63L)] + 1L] <- -1
+  session <- tulpa:::cpp_device_begin('cuda', inherit = FALSE)
+  on.exit(tulpa:::cpp_device_end(session))
+  run <- cpp_gpu_sparse_sequence(f$p, f$i, cbind(f$values[, 1L], indefinite, f$values[, 2L]))
+  expect_true(run$has_logdet)
+  expect_identical(run$positive, c(TRUE, FALSE, TRUE))
+  reference <- as.numeric(determinant(as.matrix(f$matrix), logarithm = TRUE)$modulus)
+  expect_device_equal(run$logdet[c(1L, 3L)], reference + c(0, 63 * log(1.07)), 1e-10,
+                      'sparse sequence logdet')
+  expect_true(is.nan(run$logdet[2L]))
+  expect_true(is.nan(run$fresh_logdet))
+})

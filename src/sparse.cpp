@@ -104,7 +104,6 @@ struct SparseFactor::Impl {
     bool own_stream = false, factored = false;
     int n = 0, nnz = 0, width = 0;
     std::size_t count = 0, bytes = 0;
-    double logdet = std::numeric_limits<double>::quiet_NaN();
     std::unique_ptr<Buffer> p, i, values, b, x;
     std::vector<int> permutation;
     std::mutex execution, occupied_mutex;
@@ -214,7 +213,9 @@ Status SparseFactor::analyze(int n, const int* p, const int* i, const double* x,
         auto state = std::static_pointer_cast<Impl>(ptr);
         std::lock_guard<std::mutex> lock(state->occupied_mutex);
         for (int j = 0; j < state->batch; ++j) if (!state->occupied[j]) {
-            state->occupied[j] = 1; state->slot_factored[j] = 0; slot_ = j; return true;
+            state->occupied[j] = 1; state->slot_factored[j] = 0;
+            state->logdets[j] = std::numeric_limits<double>::quiet_NaN();
+            slot_ = j; return true;
         }
         return false;
     };
@@ -361,6 +362,7 @@ Status SparseFactor::refactor(const double* x, bool& positive_definite) {
     }
     std::lock_guard<std::mutex> lock(s.execution);
     positive_definite = false; s.factored = false;
+    s.logdets[slot_] = std::numeric_limits<double>::quiet_NaN();
     sparse_detail::Frame frame(s.context);
     s.status.absorb(frame.status);
     const int clear_info = 0;
@@ -373,14 +375,14 @@ Status SparseFactor::refactor(const double* x, bool& positive_definite) {
     std::vector<double> diag(s.n);
     s.read(s.api.get(s.handle, s.data, sparse_detail::data_diag, diag.data(), diag.size() * sizeof(double), &written), "cudssDataGet(diagonal)");
     if (s.status) s.status.absorb(s.context.synchronize_stream(s.stream));
-    s.logdet = 0;
+    double logdet = 0;
     for (double v : diag) {
         if (!(v > 0) || !std::isfinite(v)) return s.status;
-        s.logdet += 2 * std::log(v);
+        logdet += 2 * std::log(v);
     }
     positive_definite = s.factored = bool(s.status);
     s.slot_factored[slot_] = s.factored;
-    s.logdets[slot_] = s.logdet;
+    if (s.factored) s.logdets[slot_] = logdet;
     return s.status;
 }
 Status SparseFactor::solve(const double* b, double* x, int columns) {

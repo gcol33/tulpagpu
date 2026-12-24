@@ -134,11 +134,11 @@ public:
                     }
                 }
             };
-            if (batched) launch(0,chains,streams[0]);
+            if (batched) { if (s && !streams.empty()) launch(0,chains,streams[0]); }
             else for (int chain=0; s && chain<chains; ++chain) launch(chain,1,streams[chain]);
             for (int chain=0; chain<(batched ? 1 : chains) && chain<static_cast<int>(streams.size()); ++chain)
                 s.absorb(context.synchronize_stream(streams[chain]));
-            std::vector<double> partial(static_cast<std::size_t>(chains)*blocks);
+            std::vector<double> partial(s ? static_cast<std::size_t>(chains)*blocks : 0);
             result.gradient.resize(parameters.size()); result.value.assign(chains,0);
             if (s) s = buffers[Partial]->download(partial.data(),partial.size()*sizeof(double));
             if (s) s = buffers[Gradient]->download(result.gradient.data(),result.gradient.size()*sizeof(double));

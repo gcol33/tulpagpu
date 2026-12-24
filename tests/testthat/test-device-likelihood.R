@@ -263,3 +263,15 @@ test_that("automatic family routing agrees on both sides of every measured cross
     }
   }
 })
+
+test_that("a batched evaluation reports a failed device allocation", {
+  skip_on_cran()
+  skip_if_no_cuda(c("nvrtc", "cublas"))
+  # 20000 chains of 1e6 scores need 160 GB on the device.
+  f <- fused_fixture("poisson", n = 1000000L, chains = 20000L)
+  expect_error(fused_run(f, "cuda", batched = TRUE, return_weights = FALSE),
+               "cuMemAlloc_v2 failed")
+  g <- fused_fixture("poisson")
+  expect_device_equal(fused_run(g, "cuda")$value, fused_run(g, "cpu")$value, 2e-8,
+                      "likelihood after a failed allocation")
+})

@@ -15,6 +15,16 @@ test_that("gpu_info describes one usable context or a concrete reason", {
 })
 
 
+test_that("the sparse tests take CUDSS_DIR first and the cached cuDSS second", {
+  cached <- withr::local_tempdir()
+  expect_identical(cudss_test_root("", cached), "")
+  dir.create(file.path(cached, "bin"))
+  expect_identical(cudss_test_root("", cached), "")
+  file.create(file.path(cached, "bin", "cudss64_1.dll"))
+  expect_identical(cudss_test_root("", cached), cached)
+  expect_identical(cudss_test_root("D:/cudss", cached), "D:/cudss")
+})
+
 skip_on_cran()
 
 test_that("concurrent initialization calls share one context", {

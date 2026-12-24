@@ -18,6 +18,19 @@ cuda12_root <- function() {
   if (length(roots)) unname(roots[[length(roots)]]) else NULL
 }
 
+# Where tools/install-cudss.R unpacks cuDSS.
+cudss_cache_root <- function() file.path(tools::R_user_dir("tulpaGPU", "cache"), "cudss")
+
+has_cudss <- function(root) {
+  length(list.files(file.path(root, "bin"), pattern = "^cudss64_[0-9]+[.]dll$")) > 0L
+}
+
+# The cuDSS root the device tests run with: CUDSS_DIR when it is set, else the
+# cached copy, else none (the loader then finds cuDSS on the PATH or not at all).
+cudss_test_root <- function(configured = Sys.getenv("CUDSS_DIR"), cached = cudss_cache_root()) {
+  if (nzchar(configured)) configured else if (has_cudss(cached)) cached else ""
+}
+
 # Evaluate `code` (a character vector of R lines whose last value is returned)
 # in a new R process that loads tulpaGPU as this one did. The runtime libraries
 # are loaded once per process, so a different toolkit needs a process of its

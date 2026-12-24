@@ -41,3 +41,10 @@ fit$device$stages
 `fit$device$stages` records the CPU and CUDA calls of every stage of the fit.
 `device = "cuda"` sends every registered operation to the device and stops with the
 reason when the device or a library is unavailable.
+
+## Tests
+
+The sparse device tests need cuDSS, which the CUDA toolkit does not contain. On
+Windows, `Rscript tools/install-cudss.R` downloads NVIDIA's archive into the package's
+user cache directory, where the tests find it when `CUDSS_DIR` is unset. Fits read
+`CUDSS_DIR` and the `PATH` only. `TULPA_SLOW_TESTS=true` adds the large device fits.

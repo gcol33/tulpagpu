@@ -97,7 +97,7 @@ device_sparse_door_inputs <- function(n, kind, choice, family = 'gaussian', oute
   list(responses = list(y = response), prior = prior, control = control)
 }
 
-device_sparse_door <- function(...) do.call(tulpa_nested_laplace_joint, device_sparse_door_inputs(...))
+device_sparse_door <- function(...) do.call(tulpa::tulpa_nested_laplace_joint, device_sparse_door_inputs(...))
 
 device_sparse_fit_inputs <- function(nodes, kind, choice, cells = 2L) {
   stopifnot(length(nodes)==1L,nodes>=2L,nodes==as.integer(nodes),
@@ -118,7 +118,7 @@ device_sparse_fit_inputs <- function(nodes, kind, choice, cells = 2L) {
 }
 
 device_sparse_fit <- function(input, door = 'joint') {
-  if (door == 'joint') return(do.call(tulpa_nested_laplace_joint, input))
+  if (door == 'joint') return(do.call(tulpa::tulpa_nested_laplace_joint, input))
   stopifnot(door == 'registry', length(input$responses) == 1L)
   prior <- lapply(input$prior, function(block) {
     for (index in intersect(c('spatial_idx','temporal_idx'),names(block)))
@@ -127,7 +127,7 @@ device_sparse_fit <- function(input, door = 'joint') {
   })
   control <- input$control
   control$force_sparse <- control$store_Q <- NULL
-  do.call(tulpa_nested_laplace, c(input$responses[[1L]][c('y','n_trials','X','family','phi')],
+  do.call(tulpa::tulpa_nested_laplace, c(input$responses[[1L]][c('y','n_trials','X','family','phi')],
     list(prior = if(length(prior)==1L) prior[[1L]] else prior, control = control)))
 }
 

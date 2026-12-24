@@ -145,12 +145,15 @@ test_that('HSGP cells agree on the registry and joint doors with CUDA', {
     }
     cpu <- run('cpu'); cuda <- run('cuda')
     expect_identical(cpu$theta_grid, cuda$theta_grid)
-    if (door == 'registry') {
-      stages <- cuda$device$stages
-      for (operation in c('likelihood_weights', 'laplace_scatter'))
-        expect_true(any(stages$stage == operation & stages$cuda_calls > 0), info = operation)
-      expect_false(any(cuda$device_cpu_recovered))
-    }
+    # The registry door is the one-arm joint fit: both record the basis
+    # products and the per-cell Hessian assembly under the requested device.
+    expect_identical(cpu$device$requested, 'cpu')
+    expect_identical(cuda$device$requested, 'cuda')
+    expect_true(all(cpu$device$stages$cuda_calls == 0))
+    stages <- cuda$device$stages
+    for (operation in c('hsgp_product', 'laplace_full_csc'))
+      expect_true(any(stages$stage == operation & stages$cuda_calls > 0), info = paste(door, operation))
+    expect_false(any(cuda$device_cpu_recovered))
     for (q in c('log_marginal', 'modes', 'fitted_eta', 'fitted_eta_var'))
       expect_device_equal(cuda[[q]], cpu[[q]], 1e-7, paste(door, 'HSGP', q))
   }

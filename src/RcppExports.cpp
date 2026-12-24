@@ -64,6 +64,32 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_gpu_likelihood_sequence
+Rcpp::List cpp_gpu_likelihood_sequence(Rcpp::NumericVector y, Rcpp::IntegerVector chains, int processes);
+RcppExport SEXP _tulpaGPU_cpp_gpu_likelihood_sequence(SEXP ySEXP, SEXP chainsSEXP, SEXP processesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type chains(chainsSEXP);
+    Rcpp::traits::input_parameter< int >::type processes(processesSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_gpu_likelihood_sequence(y, chains, processes));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_gpu_sparse_sequence
+Rcpp::List cpp_gpu_sparse_sequence(Rcpp::IntegerVector p, Rcpp::IntegerVector i, Rcpp::NumericMatrix values);
+RcppExport SEXP _tulpaGPU_cpp_gpu_sparse_sequence(SEXP pSEXP, SEXP iSEXP, SEXP valuesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type p(pSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type i(iSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type values(valuesSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_gpu_sparse_sequence(p, i, values));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_tulpaGPU_cpp_gpu_register", (DL_FUNC) &_tulpaGPU_cpp_gpu_register, 2},
@@ -71,6 +97,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_tulpaGPU_cpp_gpu_thresholds", (DL_FUNC) &_tulpaGPU_cpp_gpu_thresholds, 1},
     {"_tulpaGPU_cpp_gpu_info", (DL_FUNC) &_tulpaGPU_cpp_gpu_info, 0},
     {"_tulpaGPU_cpp_gpu_test", (DL_FUNC) &_tulpaGPU_cpp_gpu_test, 4},
+    {"_tulpaGPU_cpp_gpu_likelihood_sequence", (DL_FUNC) &_tulpaGPU_cpp_gpu_likelihood_sequence, 3},
+    {"_tulpaGPU_cpp_gpu_sparse_sequence", (DL_FUNC) &_tulpaGPU_cpp_gpu_sparse_sequence, 3},
     {NULL, NULL, 0}
 };
 

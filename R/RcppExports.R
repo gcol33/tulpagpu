@@ -21,3 +21,11 @@ cpp_gpu_test <- function(action, input, source = "", threads = 8L) {
     .Call(`_tulpaGPU_cpp_gpu_test`, action, input, source, threads)
 }
 
+cpp_gpu_likelihood_sequence <- function(y, chains, processes = 1L) {
+    .Call(`_tulpaGPU_cpp_gpu_likelihood_sequence`, y, chains, processes)
+}
+
+cpp_gpu_sparse_sequence <- function(p, i, values) {
+    .Call(`_tulpaGPU_cpp_gpu_sparse_sequence`, p, i, values)
+}
+

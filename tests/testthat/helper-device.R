@@ -40,7 +40,7 @@ smc_nngp_fixture <- function(name) {
   loc <- rep_len(1:J, n); x <- rnorm(n)
   d <- data.frame(lon = xy$lon[loc], lat = xy$lat[loc], x = x)
   sp <- tulpa:::.gp_sampler_spec(tulpa:::validate_gp(
-    spatial_gp(~lon + lat, nn = J - 1L), d))
+    tulpa::spatial_gp(~lon + lat, nn = J - 1L), d))
   D <- as.matrix(dist(sp$coords))
   A <- outer(sp$obs_to_loc + 1L, 1:J, "==") * 1
   w <- t(chol(cfg[["s2"]] * exp(-D / cfg[["range"]]) + diag(1e-8, J))) %*% rnorm(J)
